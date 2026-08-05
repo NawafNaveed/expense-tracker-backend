@@ -30,16 +30,16 @@ def login_user(user: UserLogin, response: Response, db: Session = Depends(get_db
             key="access_token",
             value=result["access_token"],
             httponly=True,
-            secure=False,
-            samesite="lax",
+            secure=True,
+            samesite="none",
             max_age=60 * ACCESS_TOKEN_EXPIRE_MINUTES
         )
         response.set_cookie(
             key="refresh_token",
             value=result["refresh_token"],
             httponly=True,
-            secure=False,
-            samesite="lax",
+            secure=True,
+            samesite="none",
             max_age=60 * 60 * 24 * REFRESH_TOKEN_EXPIRE_DAYS
         )
         result.pop("access_token", None)
