@@ -1,14 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Response, Request
 from sqlalchemy.orm import Session
 from jose import JWTError, jwt
-
-from app.config import (
-    ACCESS_TOKEN_EXPIRE_MINUTES,
-    REFRESH_TOKEN_EXPIRE_DAYS,
-    SECRET_KEY,
-    ALGORITHM
-)
-
+from app.config import (ACCESS_TOKEN_EXPIRE_MINUTES, REFRESH_TOKEN_EXPIRE_DAYS, SECRET_KEY, ALGORITHM)
 from app.database import get_db
 from app.schemas.user import UserSignup, UserLogin
 from app.services.auth import signup, login
@@ -40,7 +33,8 @@ def login_user(user: UserLogin, response: Response, db: Session = Depends(get_db
             httponly=True,
             secure=True,
             samesite="none",
-            max_age=60 * 60 * 24 * REFRESH_TOKEN_EXPIRE_DAYS
+            max_age=60 * 60 * 24 * REFRESH_TOKEN_EXPIRE_DAYS,
+            path="/"
         )
         result.pop("access_token", None)
         result.pop("refresh_token", None)
@@ -88,9 +82,10 @@ def refresh_token(request: Request, response: Response, db: Session = Depends(ge
             key="access_token",
             value=new_access_token,
             httponly=True,
-            secure=False,
-            samesite="lax",
-            max_age=60 * ACCESS_TOKEN_EXPIRE_MINUTES
+            secure=True,
+            samesite="none",
+            max_age=60 * ACCESS_TOKEN_EXPIRE_MINUTES, 
+            path="/"
         )
         return {
             "success": True,
@@ -101,8 +96,8 @@ def refresh_token(request: Request, response: Response, db: Session = Depends(ge
     
 @router.post("/logout")
 def logout(response: Response):
-    response.delete_cookie(key="access_token")
-    response.delete_cookie(key="refresh_token")
+    response.delete_cookie(key="access_token", path="/")
+    response.delete_cookie(key="refresh_token", path="/")
     return {
         "success": True,
         "message": "Logged out successfully"
