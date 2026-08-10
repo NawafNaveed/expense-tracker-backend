@@ -97,8 +97,8 @@ def refresh_token(request: Request, response: Response, db: Session = Depends(ge
     
 @router.post("/logout")
 def logout(response: Response):
-    response.delete_cookie(key="access_token", path="/")
-    response.delete_cookie(key="refresh_token", path="/")
+    response.delete_cookie(key="access_token", path="/", secure=True, samesite="none",)
+    response.delete_cookie(key="refresh_token", path="/", secure=True,samesite="none",)
     return {
         "success": True,
         "message": "Logged out successfully"
