@@ -1,9 +1,12 @@
-from app.schemas.user import UserUpdate 
-from sqlalchemy.orm import Session
+from app.schemas.user import UserUpdate
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 from app.models.user import User
 
-def get_user_profile(db: Session, email: str):
-    user = db.query(User).filter(User.email == email).first()
+
+async def get_user_profile(db: AsyncSession, email: str):
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
     if not user:
         return {
             "success": False,
@@ -18,8 +21,9 @@ def get_user_profile(db: Session, email: str):
         }
     }
 
-def update_profile(db: Session, email: str, user_data: UserUpdate):
-    user = db.query(User).filter( User.email == email).first()
+async def update_profile(db: AsyncSession, email: str, user_data: UserUpdate):
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
     if not user:
         return {
             "success": False,
@@ -32,8 +36,8 @@ def update_profile(db: Session, email: str, user_data: UserUpdate):
             "message": "Name cannot be empty"
         }
     user.name = name
-    db.commit()
-    db.refresh(user)
+    await db.commit()
+    await db.refresh(user)
     return {
         "success": True,
         "message": "Profile updated successfully",

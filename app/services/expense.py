@@ -1,16 +1,14 @@
 from datetime import datetime
-
-from sqlalchemy import extract, or_
-from sqlalchemy.orm import Session
-
+from sqlalchemy import extract, or_, select, func
+from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.expense import Expense
 from app.models.user import User
 from app.models.finance import MonthlyFinance
 from app.services.finance import calculate_monthly_savings
 
-
-def add_expense(db: Session,email: str, expense_data):
-    user = db.query(User).filter(User.email == email).first()
+async def add_expense(db: AsyncSession, email: str, expense_data):
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
     if not user:
         return {
             "success": False,
@@ -18,21 +16,29 @@ def add_expense(db: Session,email: str, expense_data):
         }
     expense_month = expense_data.date.month
     expense_year = expense_data.date.year
-    finance = db.query(MonthlyFinance).filter(
-        MonthlyFinance.user_id == user.id,
+    result = await db.execute(select(MonthlyFinance).where(
+        MonthlyFinance.user_id == user.id, 
         MonthlyFinance.month == expense_month,
         MonthlyFinance.year == expense_year
-    ).first()
+        )
+    )
+    finance = result.scalar_one_or_none()
     if not finance:
         return {
             "success": False,
-            "message": "Please complete your monthly finance information before adding expenses."
+            "message": (
+                "Please complete your monthly finance "
+                "information before adding expenses."
+            )
         }
-    existing_expenses = db.query(Expense).filter(
+
+    result = await db.execute(select(Expense).where(
         Expense.user_id == user.id,
         extract("month", Expense.date) == expense_month,
         extract("year", Expense.date) == expense_year
-    ).all()
+        )
+    )
+    existing_expenses = result.scalars().all()
     current_total = sum(expense.amount for expense in existing_expenses)
     new_total = current_total + expense_data.amount
     if new_total > finance.income:
@@ -40,6 +46,7 @@ def add_expense(db: Session,email: str, expense_data):
             "success": False,
             "message": "Total expenses cannot be greater than your income."
         }
+
     expense = Expense(
         user_id=user.id,
         category=expense_data.category,
@@ -48,26 +55,26 @@ def add_expense(db: Session,email: str, expense_data):
         description=expense_data.description
     )
     db.add(expense)
-    db.commit()
-    db.refresh(expense)
-    calculate_monthly_savings(db, finance)
+    await db.commit()
+    await db.refresh(expense)
+    await calculate_monthly_savings(db, finance)
     return {
         "success": True,
         "message": "Expense added successfully",
         "expense": expense
     }
 
-def update_expense(db: Session, email: str, expense_id: int, expense_data):
-    user = db.query(User).filter(User.email == email).first()
+
+async def update_expense(db: AsyncSession, email: str, expense_id: int, expense_data):
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
     if not user:
         return {
             "success": False,
             "message": "User not found"
         }
-    expense = db.query(Expense).filter(
-        Expense.id == expense_id,
-        Expense.user_id == user.id
-    ).first()
+    result = await db.execute(select(Expense).where(Expense.id == expense_id, Expense.user_id == user.id))
+    expense = result.scalar_one_or_none()
     if not expense:
         return {
             "success": False,
@@ -75,23 +82,26 @@ def update_expense(db: Session, email: str, expense_id: int, expense_data):
         }
     expense_month = expense_data.date.month
     expense_year = expense_data.date.year
-    finance = db.query(MonthlyFinance).filter(
-        MonthlyFinance.user_id == user.id,
-        MonthlyFinance.month == expense_month,
-        MonthlyFinance.year == expense_year
-    ).first()
+    result = await db.execute(select(MonthlyFinance).where(
+            MonthlyFinance.user_id == user.id,
+            MonthlyFinance.month == expense_month,
+            MonthlyFinance.year == expense_year
+        )
+    )
+    finance = result.scalar_one_or_none()
     if not finance:
         return {
             "success": False,
             "message": "Monthly finance information not found."
         }
-    other_expenses = db.query(Expense).filter(
-        Expense.user_id == user.id,
-        extract("month", Expense.date) == expense_month,
-        extract("year", Expense.date) == expense_year,
-        Expense.id != expense_id
-    ).all()
-
+    result = await db.execute(select(Expense).where(
+            Expense.user_id == user.id,
+            extract("month", Expense.date) == expense_month,
+            extract("year", Expense.date) == expense_year,
+            Expense.id != expense_id
+        )
+    )
+    other_expenses = result.scalars().all()
     current_total = sum(item.amount for item in other_expenses)
     new_total = current_total + expense_data.amount
     if new_total > finance.income:
@@ -103,27 +113,25 @@ def update_expense(db: Session, email: str, expense_id: int, expense_data):
     expense.amount = expense_data.amount
     expense.date = expense_data.date
     expense.description = expense_data.description
-    db.commit()
-    db.refresh(expense)
-    calculate_monthly_savings(db, finance)
+    await db.commit()
+    await db.refresh(expense)
+    await calculate_monthly_savings(db, finance)
     return {
         "success": True,
         "message": "Expense updated successfully",
         "expense": expense
     }
 
-
-def delete_expense(db: Session, email: str, expense_id: int):
-    user = db.query(User).filter(User.email == email).first()
+async def delete_expense(db: AsyncSession, email: str, expense_id: int):
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
     if not user:
         return {
             "success": False,
             "message": "User not found"
         }
-    expense = db.query(Expense).filter(
-        Expense.id == expense_id,
-        Expense.user_id == user.id
-    ).first()
+    result = await db.execute(select(Expense).where(Expense.id == expense_id, Expense.user_id == user.id))
+    expense = result.scalar_one_or_none()
     if not expense:
         return {
             "success": False,
@@ -131,95 +139,102 @@ def delete_expense(db: Session, email: str, expense_id: int):
         }
     expense_month = expense.date.month
     expense_year = expense.date.year
-    finance = db.query(MonthlyFinance).filter(
+    result = await db.execute(select(MonthlyFinance).where(
         MonthlyFinance.user_id == user.id,
         MonthlyFinance.month == expense_month,
-        MonthlyFinance.year == expense_year).first()
-    db.delete(expense)
-    db.commit()
+        MonthlyFinance.year == expense_year
+        )
+    )
+    finance = result.scalar_one_or_none()
+    await db.delete(expense)
+    await db.commit()
     if finance:
-        calculate_monthly_savings(db, finance)
-
+        await calculate_monthly_savings(db, finance)
     return {
         "success": True,
         "message": "Expense deleted successfully"
     }
 
-def get_all_expenses(db: Session, email: str):
-    user = db.query(User).filter(User.email == email).first()
+async def get_all_expenses(db: AsyncSession, email: str):
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
     if not user:
         return {
             "success": False,
             "message": "User not found"
         }
-    expenses = db.query(Expense).filter(Expense.user_id == user.id).order_by(Expense.date.desc()).all()
+    result = await db.execute(select(Expense).where(Expense.user_id == user.id).order_by(Expense.date.desc()))
+    expenses = result.scalars().all()
     return {
         "success": True,
         "expenses": expenses
     }
 
 
-def get_by_month(db: Session, email: str, month: int, year: int, search: str = None, category: str = None, page: int = 1, limit: int = 10):
-    user = db.query(User).filter(User.email == email).first()
+async def get_by_month(db: AsyncSession, email: str, month: int, year: int, search: str = None, category: str = None, page: int = 1, limit: int = 10):
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
     if not user:
         return {
             "success": False,
             "message": "User not found"
         }
-    query = db.query(Expense).filter(
+    query = select(Expense).where(
         Expense.user_id == user.id,
         extract("month", Expense.date) == month,
         extract("year", Expense.date) == year
     )
-    if category and category != "All":
-        query = query.filter(Expense.category == category)
+    if category and category != "All": query = query.where(Expense.category == category)
     if search and search.strip():
         keyword = f"%{search.strip()}%"
-        query = query.filter(
-            or_(
-                Expense.category.ilike(keyword),
-                Expense.description.ilike(keyword)
-            )
-        )
-    total_expenses = query.count()
+        query = query.where(or_(Expense.category.ilike(keyword), Expense.description.ilike(keyword)))
+    count_query = select(func.count()).select_from(query.subquery())
+    count_result = await db.execute(count_query)
+    total_expenses = count_result.scalar_one()
     offset = (page - 1) * limit
-    expenses = (query.order_by(Expense.date.desc()).offset(offset).limit(limit).all())
+    query = (query.order_by(Expense.date.desc()).offset(offset).limit(limit))
+    result = await db.execute(query)
+    expenses = result.scalars().all()
     return {
         "success": True,
         "expenses": expenses,
         "total": total_expenses
     }
 
-def get_current_month_expenses(db: Session, email: str, search: str = None, category: str = None, page: int = 1, limit: int = 10):
-    today = datetime.today()
-    return get_by_month(db, email, today.month, today.year, search, category, page, limit)
 
-def get_total_expense(db: Session, email: str, month: int, year: int):
-    user = db.query(User).filter(User.email == email).first()
+async def get_current_month_expenses(db: AsyncSession, email: str, search: str = None, category: str = None, page: int = 1, limit: int = 10):
+    today = datetime.today()
+    return await get_by_month(db, email, today.month, today.year, search, category, page, limit)
+
+async def get_total_expense(db: AsyncSession,  email: str, month: int, year: int):
+    result = await db.execute(
+        select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
     if not user:
         return {
             "success": False,
             "message": "User not found"
         }
-    expenses = db.query(Expense).filter(
+    result = await db.execute(select(Expense).where(
         Expense.user_id == user.id,
         extract("month", Expense.date) == month,
         extract("year", Expense.date) == year
-    ).all()
-
+        )
+    )
+    expenses = result.scalars().all()
     total = sum(expense.amount for expense in expenses)
     return {
         "success": True,
         "totalExpense": total
     }
 
-def category_wise_expense(db: Session, email: str, month: int, year: int):
-    result = get_by_month(db, email, month, year)
+async def category_wise_expense(db: AsyncSession, email: str, month: int, year: int):
+    result = await get_by_month(db, email, month, year)
     if not result["success"]:
         return result
     data = {}
     for expense in result["expenses"]:
-        data[expense.category] = (data.get(expense.category, 0) + expense.amount)
+        data[expense.category] = data.get(expense.category, 0) + expense.amount
     return {
         "success": True,
         "categories": data

@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.dependencies.auth import get_current_user
@@ -19,32 +19,34 @@ from app.services.expense import (
 router = APIRouter(prefix="/expense", tags=["Expense"])
 
 @router.post("/")
-def create_expense(expense: ExpenseCreate, email: str = Depends(get_current_user),db: Session = Depends(get_db)):
-    return add_expense(db, email, expense)
+async def create_expense(expense: ExpenseCreate, email: str = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await add_expense(db, email, expense)
 
 @router.put("/{expense_id}")
-def edit_expense( expense_id: int, expense: ExpenseUpdate, email: str = Depends(get_current_user), db: Session = Depends(get_db)):
-    return update_expense(db, email, expense_id, expense)
+async def edit_expense(expense_id: int, expense: ExpenseUpdate, email: str = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await update_expense(db, email, expense_id, expense)
 
 @router.delete("/{expense_id}")
-def remove_expense(expense_id: int, email: str = Depends(get_current_user), db: Session = Depends(get_db)):
-    return delete_expense(db, email, expense_id)
+async def remove_expense(expense_id: int, email: str = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await delete_expense(db, email, expense_id)
 
 @router.get("/")
-def all_expenses(email: str = Depends(get_current_user), db: Session = Depends(get_db)):
-    return get_all_expenses(db, email)
+async def all_expenses(email: str = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await get_all_expenses(db, email)
+
 @router.get("/current")
-def current_month(search: str = None, category: str = None, page: int = 1, limit: int = 10, email: str = Depends(get_current_user), db: Session = Depends(get_db)):
-    return get_current_month_expenses(db, email, search, category, page, limit)
+async def current_month(search: str = None, category: str = None, page: int = 1, limit: int = 10, email: str = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await get_current_month_expenses(
+        db, email, search, category, page, limit)
 
 @router.get("/total/{month}/{year}")
-def total(month: int, year: int, email: str = Depends(get_current_user), db: Session = Depends(get_db)):
-    return get_total_expense(db, email, month, year)
+async def total(month: int, year: int, email: str = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await get_total_expense(db, email, month, year)
 
 @router.get("/chart/{month}/{year}")
-def chart(month: int, year: int, email: str = Depends(get_current_user), db: Session = Depends(get_db)):
-    return category_wise_expense(db, email, month, year)
+async def chart(month: int, year: int, email: str = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await category_wise_expense(db, email, month, year)
 
 @router.get("/{month}/{year}")
-def expenses_by_month(month: int, year: int, email: str = Depends(get_current_user), db: Session = Depends(get_db)):
-    return get_by_month(db, email, month, year)
+async def expenses_by_month(month: int, year: int, email: str = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await get_by_month(db, email, month, year)

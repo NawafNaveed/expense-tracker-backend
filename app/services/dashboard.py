@@ -1,55 +1,56 @@
-from sqlalchemy.orm import Session
-from sqlalchemy import extract
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, extract
+
 from app.models.user import User
 from app.models.finance import MonthlyFinance
 from app.models.expense import Expense
 
-def get_previous_savings(db: Session, user_id: int, month: int, year: int):
-    previous_finance = db.query(MonthlyFinance).filter(
-        MonthlyFinance.user_id == user_id, ((MonthlyFinance.year < year) |
-            ((MonthlyFinance.year == year) & (MonthlyFinance.month < month))
-        )).order_by(MonthlyFinance.year.desc(), MonthlyFinance.month.desc()).first()
+
+async def get_previous_savings(db: AsyncSession, user_id: int, month: int, year: int):
+    result = await db.execute(select(MonthlyFinance).where(
+            MonthlyFinance.user_id == user_id, ((MonthlyFinance.year < year) |
+                ((MonthlyFinance.year == year) & (MonthlyFinance.month < month))
+            )
+        ).order_by( MonthlyFinance.year.desc(), MonthlyFinance.month.desc()).limit(1)
+    )
+    previous_finance = result.scalar_one_or_none()
     if not previous_finance:
         return 0
     return previous_finance.savings
 
-def get_dashboard(db: Session, email: str, month: int, year: int):
-    user = db.query(User).filter(User.email == email).first()
+async def get_dashboard(db: AsyncSession, email: str, month: int, year: int):
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
     if not user:
         return {
             "success": False,
             "message": "User not found"
         }
-    finance = db.query(MonthlyFinance).filter(
+    result = await db.execute(select(MonthlyFinance).where(
         MonthlyFinance.user_id == user.id,
         MonthlyFinance.month == month,
         MonthlyFinance.year == year
-    ).first()
-    expenses = db.query(Expense).filter(
+        )
+    )
+    finance = result.scalar_one_or_none()
+    result = await db.execute(select(Expense).where(
         Expense.user_id == user.id,
         extract("month", Expense.date) == month,
         extract("year", Expense.date) == year
-    ).all()
-    total_expense = sum(expense.amount for expense in expenses)
-    user_data = {
-        "name": user.name,
-        "email": user.email
-    }
-    previous_finance = db.query(MonthlyFinance).filter(
-        MonthlyFinance.user_id == user.id, ((MonthlyFinance.year < year) | 
-        ((MonthlyFinance.year == year) & (MonthlyFinance.month < month)))
-        ).order_by(MonthlyFinance.year.desc(), MonthlyFinance.month.desc()).first()
-    previous_savings = (
-        previous_finance.savings
-        if previous_finance
-        else 0
-    )
-    if not finance:
-        previous_income = (
-            previous_finance.income
-            if previous_finance
-            else 0
         )
+    )
+    expenses = result.scalars().all()
+    total_expense = sum(expense.amount for expense in expenses)
+    user_data = {"name": user.name, "email": user.email}
+    result = await db.execute(select(MonthlyFinance).where(
+        MonthlyFinance.user_id == user.id, ((MonthlyFinance.year < year) |
+            ((MonthlyFinance.year == year) & (MonthlyFinance.month < month)))
+            ).order_by(MonthlyFinance.year.desc(), MonthlyFinance.month.desc()).limit(1)
+        )
+    previous_finance = result.scalar_one_or_none()
+    previous_savings = (previous_finance.savings if previous_finance else 0)
+    if not finance:
+        previous_income = (previous_finance.income if previous_finance else 0)
         return {
             "success": True,
             "user": user_data,
